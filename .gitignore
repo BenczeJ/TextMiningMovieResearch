@@ -1,0 +1,5 @@
+.venv
+datasets_download/*
+!datasets_download/tree.txt
+datasets_scraped/*
+!datasets_scraped/tree.txt
