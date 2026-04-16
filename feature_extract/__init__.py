@@ -1,0 +1,1 @@
+from .movie_features import extract_features_from_movie
