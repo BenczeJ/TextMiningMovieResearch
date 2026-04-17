@@ -4,6 +4,7 @@ from nltk.tokenize import sent_tokenize
 import re
 import spacy
 from lexicalrichness import LexicalRichness
+import numpy as np
 
 nlp = spacy.load('en_core_web_sm')
 
@@ -20,12 +21,11 @@ def text_sentiment(text: str, analyzer: SentimentIntensityAnalyzer) -> float:
 
 def scene_sentiments(df: pd.DataFrame) -> pd.Series:
     analyzer = SentimentIntensityAnalyzer()
-    # TODO: apply some sort of smoothing
     return df.Contents.apply(text_sentiment, analyzer = analyzer)
 
 def scene_description_density(df: pd.DataFrame) -> float:
     action_word_count = df.Scene_action.str.count(' ').add(1).sum()
-    dialogue_word_count = df.Scene_Dialogue.apply(lambda x: " ".join(x or [])).str.count(' ').add(1).sum()
+    dialogue_word_count = df.Scene_Dialogue.apply(lambda l: " ".join(l or [])).str.count(' ').add(1).sum()
     try:
         return action_word_count / dialogue_word_count
     except ZeroDivisionError:
@@ -40,8 +40,27 @@ def int_to_ext_ratio(df: pd.DataFrame) -> float:
         return None
 
 def overall_lexical_richness(df: pd.DataFrame) -> float:
-    combined = " ".join(df.Scene_Dialogue.apply(lambda x: " ".join(x or [])))
+    combined = " ".join(df.Scene_Dialogue.apply(lambda l: " ".join(l or [])))
     return LexicalRichness(combined).mtld()
+
+def average_line_length(df: pd.DataFrame) -> float:
+    total_line_length = df.Scene_Dialogue.apply(lambda l: sum(s.count(" ")+1 for s in l or [])).sum()
+    number_of_lines = df.Scene_Dialogue.apply(lambda l: len(l or [])).sum()
+    return total_line_length / number_of_lines
+
+def named_entity_density(s: str) -> float:
+    doc = nlp(s)
+    try:
+        return len(doc.ents) / len(doc)
+    except ZeroDivisionError:
+        return None
+
+def mean_squared_named_entity_density(df: pd.DataFrame) -> float:
+    '''Named entity density is meant to measure the information load per line.
+    It is returned as a mean of squares to give more weight to larger values'''
+    sum_squared_ned = df.Scene_Dialogue.apply(lambda l: sum(np.square(named_entity_density(s) or 0) for s in l or [])).sum()
+    number_of_lines = df.Scene_Dialogue.apply(lambda l: len(l or [])).sum()
+    return np.sqrt(sum_squared_ned / number_of_lines)
 
 def extract_features_from_movie(df: pd.DataFrame) -> pd.Series:
     '''This is the main function that should return all the features extracted from the 
@@ -54,9 +73,11 @@ def extract_features_from_movie(df: pd.DataFrame) -> pd.Series:
     features = pd.Series()
 
     sentiments = scene_sentiments(df)
+    # TODO: apply some sort of smoothing
     features['scene_sentiment_mean'] = sentiments.mean()
     features['scene_sentiment_std'] = sentiments.std()
     features['scene_sentiment_skew'] = sentiments.skew()
+    features['sentiment_volatility'] = np.sqrt(np.square(sentiments - sentiments.shift(1)).sum())
 
     features['scene_action_density'] = scene_description_density(df)
 
@@ -65,6 +86,10 @@ def extract_features_from_movie(df: pd.DataFrame) -> pd.Series:
     features['scene_count'] = len(df)
 
     features['lexical_richness'] = overall_lexical_richness(df)
+
+    features['average_line_length'] = average_line_length(df)
+
+    features['named_entity_density'] = mean_squared_named_entity_density(df)
 
     #raise Exception("Unimplemented")
 
