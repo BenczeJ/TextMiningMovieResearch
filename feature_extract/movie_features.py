@@ -16,7 +16,10 @@ def text_sentiment(text: str, analyzer: SentimentIntensityAnalyzer) -> float:
     for sentence in scene_sentence:
         sentiment += analyzer.polarity_scores(sentence)['compound']
     
-    sentiment /= len(scene_sentence)
+    try:
+        sentiment /= len(scene_sentence)
+    except ZeroDivisionError:
+        return 0
     return sentiment
 
 def scene_sentiments(df: pd.DataFrame) -> pd.Series:
@@ -41,12 +44,17 @@ def int_to_ext_ratio(df: pd.DataFrame) -> float:
 
 def overall_lexical_richness(df: pd.DataFrame) -> float:
     combined = " ".join(df.Scene_Dialogue.apply(lambda l: " ".join(l or [])))
+    if len(combined) == 0:
+        return None
     return LexicalRichness(combined).mtld()
 
 def average_line_length(df: pd.DataFrame) -> float:
     total_line_length = df.Scene_Dialogue.apply(lambda l: sum(s.count(" ")+1 for s in l or [])).sum()
     number_of_lines = df.Scene_Dialogue.apply(lambda l: len(l or [])).sum()
-    return total_line_length / number_of_lines
+    try:
+        return total_line_length / number_of_lines
+    except ZeroDivisionError:
+        return None
 
 def named_entity_density(s: str) -> float:
     doc = nlp(s)
@@ -60,7 +68,10 @@ def mean_squared_named_entity_density(df: pd.DataFrame) -> float:
     It is returned as a mean of squares to give more weight to larger values'''
     sum_squared_ned = df.Scene_Dialogue.apply(lambda l: sum(np.square(named_entity_density(s) or 0) for s in l or [])).sum()
     number_of_lines = df.Scene_Dialogue.apply(lambda l: len(l or [])).sum()
-    return np.sqrt(sum_squared_ned / number_of_lines)
+    try:
+        return np.sqrt(sum_squared_ned / number_of_lines)
+    except ZeroDivisionError:
+        return None
 
 def extract_features_from_movie(df: pd.DataFrame) -> pd.Series:
     '''This is the main function that should return all the features extracted from the 
@@ -77,7 +88,7 @@ def extract_features_from_movie(df: pd.DataFrame) -> pd.Series:
     features['scene_sentiment_mean'] = sentiments.mean()
     features['scene_sentiment_std'] = sentiments.std()
     features['scene_sentiment_skew'] = sentiments.skew()
-    features['sentiment_volatility'] = np.sqrt(np.square(sentiments - sentiments.shift(1)).sum())
+    features['sentiment_volatility'] = np.sqrt(np.square(sentiments - sentiments.shift(1)).mean())
 
     features['scene_action_density'] = scene_description_density(df)
 
